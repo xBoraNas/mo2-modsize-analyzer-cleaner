@@ -43,7 +43,7 @@ Mod Organizer 2 shows mod priorities and file conflicts, but it does not display
 
 ## Compatibility
 
-* **Games:** Works with **any game** managed by Mod Organizer 2 (Skyrim SE/AE, Fallout 4, Fallout New Vegas, Starfield, Oblivion, Cyberpunk 2077, etc.).
+* **Games:** Works with **any game** managed by Mod Organizer 2 (Skyrim SE/AE, Fallout 4, Fallout New Vegas, Starfield, Oblivion, etc.).
 * **MO2 Versions:** Compatible with both **MO2 2.5+ (PyQt6)** and **MO2 2.4.x (PyQt5)**.
 * **Dependencies:** None (uses built-in Python standard libraries and MO2's bundled Qt/mobase APIs).
 
