@@ -2,8 +2,6 @@
 
 A lightweight, fast Python plugin for **Mod Organizer 2 (MO2)** that analyzes disk space usage for every installed mod—showing exact unpacked size (MB/GB), total setup share (%), content type, and download archive status, complete with multi-layer filtering, Nexus Mods links, CSV export, and safe backup/cleanup tools.
 
-![Banner](images/banner.png)
-
 ## Why This Plugin?
 Mod Organizer 2 shows mod priorities and file conflicts, but it does not display how much disk space individual installed mods actually occupy on your drive. In large modlists (500–1,000+ mods), disabled mods or uncompressed 4K texture packs can quietly consume tens or hundreds of gigabytes of SSD space.
 
