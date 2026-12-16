@@ -1,12 +1,18 @@
 import os
+import re
 import csv
 import shutil
 import configparser
 import subprocess
+import urllib.request
 import mobase
 
+PLUGIN_VERSION = (1, 1, 0)
+PLUGIN_VERSION_STR = "1.1.0"
+NEXUS_MOD_URL = "https://www.nexusmods.com/skyrimspecialedition/mods/201082"
+
 try:
-    from PyQt6.QtCore import Qt, QUrl
+    from PyQt6.QtCore import Qt, QUrl, QLocale, QThread, pyqtSignal
     from PyQt6.QtGui import QIcon, QDesktopServices, QColor, QAction
     from PyQt6.QtWidgets import (
         QDialog, QVBoxLayout, QHBoxLayout, QLabel, QLineEdit,
@@ -16,7 +22,7 @@ try:
         QCheckBox
     )
 except ImportError:
-    from PyQt5.QtCore import Qt, QUrl
+    from PyQt5.QtCore import Qt, QUrl, QLocale, QThread, pyqtSignal
     from PyQt5.QtGui import QIcon, QDesktopServices, QColor
     from PyQt5.QtWidgets import (
         QDialog, QVBoxLayout, QHBoxLayout, QLabel, QLineEdit,
@@ -25,6 +31,170 @@ except ImportError:
         QComboBox, QDoubleSpinBox, QApplication, QMenu, QFileDialog,
         QCheckBox, QAction
     )
+
+
+# ---------------------------------------------------------------------------
+# Русская локализация: встроенный словарь (активируется при русской локали)
+# ---------------------------------------------------------------------------
+_RU = {
+    # Заголовок и базовые элементы
+    "MO2 Mod Size Analyzer & Cleaner": "Анализатор размеров и очистка модов MO2",
+    "Click 'Scan Mods' to calculate disk space, content types, and archive status.": "Нажмите «Сканировать моды», чтобы рассчитать занятое место, типы контента и статус архивов.",
+    "Export CSV": "Экспорт CSV",
+    "Scan Mods": "Сканировать моды",
+    "Rescan Mods": "Пересканировать моды",
+
+    # Фильтры
+    "Filters & Quick Selection": "Фильтры и быстрый выбор",
+    "Search:": "Поиск:",
+    "Filter by mod name...": "Фильтр по имени мода…",
+    "Status:": "Статус:",
+    "All Mods": "Все моды",
+    "Active Only": "Только активные",
+    "Disabled Only": "Только отключённые",
+    "Archive:": "Архив:",
+    "All": "Все",
+    "Has Archive": "Есть архив",
+    "No Archive Only": "Только без архива",
+    "Content:": "Контент:",
+    "All Types": "Все типы",
+    "Min MB:": "Мин. МБ:",
+    "Hide Separators": "Скрывать разделители",
+    "Select Visible": "Выделить видимые",
+    "Deselect Visible": "Снять выделение с видимых",
+
+    # Типы контента и статусы
+    "Textures (.dds)": "Текстуры (.dds)",
+    "Meshes (.nif)": "Меши (.nif)",
+    "BSA/BA2 Archive": "Архивы BSA/BA2",
+    "Audio / Voice": "Аудио / Озвучка",
+    "Scripts / SKSE": "Скрипты / SKSE",
+    "Mixed / Other": "Смешанный / Другое",
+    "Separator": "Разделитель",
+    "Active": "Активен",
+    "Disabled": "Отключён",
+    "No Archive": "Без архива",
+    "Available": "Доступен",
+
+    # Таблица
+    "Mod Name": "Имя мода",
+    "Status": "Статус",
+    "Content Type": "Тип контента",
+    "Size (MB)": "Размер (МБ)",
+    "Size (GB)": "Размер (ГБ)",
+    "Share (%)": "Доля (%)",
+    "Archive Size": "Размер архива",
+    "Files": "Файлы",
+    "Archive Status": "Статус архива",
+    "Archive Size (MB)": "Размер архива (МБ)",
+    "File Count": "Кол-во файлов",
+
+    # Подсказка и режимы
+    "Tip: Double-click any mod row to open its folder, or right-click for Nexus page, archive location, and more.": "Подсказка: дважды щёлкните по строке мода, чтобы открыть его папку, или правый щелчок — страница Nexus, расположение архива и другое.",
+    "Action Mode": "Режим действия",
+    "Move to Backup Folder (Safe - MO2\\ModSizeAnalyzer_Backup)": "Переместить в папку бэкапа (безопасно — MO2\\ModSizeAnalyzer_Backup)",
+    "Permanently Delete Mod Folders": "Удалить папки модов безвозвратно",
+
+    # Выбор и действия
+    "Selected: {} mods | Space to free: {} MB ({} GB)": "Выбрано: {} мод(ов) | Освободится: {} МБ ({} ГБ)",
+    "Open Selected Folder": "Открыть папку выбранного",
+    "Move Selected to Backup": "Переместить выбранные в бэкап",
+    "Permanently Delete Selected": "Удалить выбранные безвозвратно",
+
+    # Сканирование
+    "Scanning...": "Сканирование…",
+    "Scanning mods folder, please wait...": "Сканирую папку модов, подождите…",
+    "Scanning mods... ({}/{})": "Сканирую моды… ({}/{})",
+
+    # Контекстное меню
+    "Open Mod Folder": "Открыть папку мода",
+    "Locate Archive in Downloads": "Найти архив в загрузках",
+    "Open Nexus Mods Page": "Открыть страницу Nexus Mods",
+    "Copy Mod Name": "Копировать имя мода",
+
+    # Экспорт
+    "Export Mod Size Report": "Экспорт отчёта о размерах модов",
+    "CSV Files (*.csv)": "Файлы CSV (*.csv)",
+    "Export Complete": "Экспорт завершён",
+    "Report successfully saved to:\n{}": "Отчёт успешно сохранён в:\n{}",
+    "Export Failed": "Ошибка экспорта",
+    "Could not save CSV file:\n{}": "Не удалось сохранить CSV-файл:\n{}",
+
+    # Диалог подтверждения
+    "move to backup": "переместить в бэкап",
+    "PERMANENTLY DELETE": "БЕЗВОЗВРАТНО УДАЛИТЬ",
+    "Are you sure you want to {} {} selected mod folder(s)?\n": "Вы уверены, что хотите {} {} выбранных папок модов?\n",
+    "\nWARNING: {} selected mod(s) are currently ACTIVE in your load order!\n": "\nВНИМАНИЕ: {} из выбранных модов сейчас АКТИВНЫ в порядке загрузки!\n",
+    "\nCAUTION: {} selected mod(s) have NO ARCHIVE in your downloads folder!\n": "\nОСТОРОЖНО: у {} из выбранных модов НЕТ архива в папке загрузок!\n",
+    "\nMods will be moved to MO2\\ModSizeAnalyzer_Backup.": "\nМоды будут перемещены в MO2\\ModSizeAnalyzer_Backup.",
+    "\nThis action CANNOT be undone!": "\nЭто действие НЕОБРАТИМО!",
+    "Confirm Mod Removal": "Подтверждение удаления модов",
+    "Completed with Errors": "Завершено с ошибками",
+    "Moved {} mod(s) to:\n{}": "Перемещено модов: {} шт.:\n{}",
+    "Successfully deleted {} mod(s)!": "Успешно удалено модов: {} шт.!",
+    "Success": "Готово",
+    "No Row Highlighted": "Строка не выделена",
+    "Click on a mod row first to open its folder.": "Сначала щёлкните по строке мода, чтобы открыть его папку.",
+
+    # Плагин (mobase) и проверка обновлений
+    "Analyzes disk space used by every installed mod in MO2 (MB/GB, content type, archive size, active/disabled status) and allows safe backup, deletion, or CSV export.": "Анализирует занятое место каждого установленного в MO2 мода (МБ/ГБ, тип контента, размер архива, статус активен/отключён) и позволяет безопасный бэкап, удаление и экспорт в CSV.",
+    "Analyze mod disk sizes, content types, archive availability, and clean up space": "Анализ размеров модов, типов контента, наличия архивов и очистка места",
+    "Enable MO2 Mod Size Analyzer & Cleaner": "Включить Анализатор размеров и очистку модов MO2",
+    "Total Mods: {} (Active: {} | Disabled: {} | No Archive: {})  —  Total Size: {} GB": "Модов всего: {} (Активных: {} | Отключённых: {} | Без архива: {})  —  Общий размер: {} ГБ",
+    "Original archive was not found in MO2 downloads folder.": "Оригинальный архив не найден в папке загрузок MO2.",
+    "Update Available": "Доступно обновление",
+    "A newer version ({latest}) of MO2 Mod Size Analyzer & Cleaner is available on Nexus Mods!\n\nCurrent version: {current}\n\nWould you like to open the Nexus Mods page to download it?": "На Nexus Mods доступна новая версия ({latest}) MO2 Mod Size Analyzer & Cleaner!\n\nТекущая версия: {current}\n\nОткрыть страницу Nexus Mods для загрузки?",
+}
+
+
+def _is_russian_locale() -> bool:
+    try:
+        lang_name = QLocale.system().name().lower()
+        if lang_name.startswith("ru"):
+            return True
+        app = QApplication.instance()
+        if app and app.property("mo2_language"):
+            return str(app.property("mo2_language")).lower().startswith("ru")
+    except Exception:
+        pass
+    return False
+
+
+def _parse_version_tuple(ver_str: str):
+    parts = [int(x) for x in re.findall(r"\d+", ver_str)]
+    while len(parts) < 3:
+        parts.append(0)
+    return tuple(parts[:3])
+
+
+class UpdateCheckThread(QThread):
+    update_found = pyqtSignal(str)
+
+    def __init__(self, mod_url: str, current_ver: tuple, parent=None):
+        super().__init__(parent)
+        self._mod_url = mod_url
+        self._current_ver = current_ver
+
+    def run(self):
+        try:
+            req = urllib.request.Request(
+                self._mod_url,
+                headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) MO2-Plugin-UpdateCheck/1.0"}
+            )
+            with urllib.request.urlopen(req, timeout=4) as resp:
+                html = resp.read().decode("utf-8", errors="ignore")
+
+            match = re.search(r'"softwareVersion"\s*:\s*"([0-9]+(?:\.[0-9]+)+)"', html)
+            if not match:
+                match = re.search(r'class="stat-version"[^>]*>.*?([0-9]+\.[0-9]+(?:\.[0-9]+)?)', html, re.S)
+
+            if match:
+                latest_str = match.group(1).strip()
+                latest_tuple = _parse_version_tuple(latest_str)
+                if latest_tuple > self._current_ver:
+                    self.update_found.emit(latest_str)
+        except Exception:
+            pass
 
 
 class NumericTableWidgetItem(QTableWidgetItem):
@@ -57,6 +227,25 @@ class ModSizeDialog(QDialog):
         "baldursgate3": "baldursgate3",
     }
 
+    BTN_GREEN_STYLE = (
+        "QPushButton { background-color: #2e7d32; color: #ffffff; font-weight: bold;"
+        " padding: 6px 16px; border: 1px solid #1b5e20; border-radius: 4px; }"
+        "QPushButton:disabled { background-color: #81c784; color: #f5f5f5; border-color: #66bb6a; }"
+        "QPushButton:hover { background-color: #388e3c; }"
+    )
+    BTN_BLUE_STYLE = (
+        "QPushButton { background-color: #1565c0; color: #ffffff; font-weight: bold;"
+        " padding: 6px 14px; border: 1px solid #0d47a1; border-radius: 4px; }"
+        "QPushButton:disabled { background-color: #64b5f6; color: #f5f5f5; border-color: #42a5f5; }"
+        "QPushButton:hover { background-color: #1976d2; }"
+    )
+    BTN_RED_STYLE = (
+        "QPushButton { background-color: #b71c1c; color: #ffffff; font-weight: bold;"
+        " padding: 6px 14px; border: 1px solid #7f0000; border-radius: 4px; }"
+        "QPushButton:disabled { background-color: #e57373; color: #f5f5f5; border-color: #ef9a9a; }"
+        "QPushButton:hover { background-color: #c62828; }"
+    )
+
     def __init__(self, organizer: mobase.IOrganizer, parent=None):
         super().__init__(parent)
         self.setWindowFlags(
@@ -69,70 +258,101 @@ class ModSizeDialog(QDialog):
         self._organizer = organizer
         self._mod_records = []
         self._total_mods_bytes = 0
+        self._use_ru = _is_russian_locale()
 
-        self.setWindowTitle("MO2 Mod Size Analyzer & Cleaner")
+        self.setWindowTitle(f"{self._tr('MO2 Mod Size Analyzer & Cleaner')} v{PLUGIN_VERSION_STR}")
         self.resize(1260, 720)
         self._setup_ui()
+        self._start_update_check()
+
+    def _tr(self, s: str) -> str:
+        if self._use_ru:
+            return _RU.get(s, s)
+        return s
+
+    def _fmt_num(self, num_str: str) -> str:
+        return num_str.replace(",", " ") if self._use_ru else num_str
+
+    def _start_update_check(self):
+        self._update_thread = UpdateCheckThread(NEXUS_MOD_URL, PLUGIN_VERSION, self)
+        self._update_thread.update_found.connect(self._on_update_found)
+        self._update_thread.start()
+
+    def _on_update_found(self, latest_version: str):
+        msg = self._tr(
+            "A newer version ({latest}) of MO2 Mod Size Analyzer & Cleaner is available on Nexus Mods!\n\n"
+            "Current version: {current}\n\n"
+            "Would you like to open the Nexus Mods page to download it?"
+        ).format(latest=latest_version, current=PLUGIN_VERSION_STR)
+
+        reply = QMessageBox.information(
+            self,
+            self._tr("Update Available"),
+            msg,
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No
+        )
+        if reply == QMessageBox.StandardButton.Yes:
+            QDesktopServices.openUrl(QUrl(NEXUS_MOD_URL))
 
     def _setup_ui(self):
         layout = QVBoxLayout(self)
 
         # Üst Bilgi ve Tarama Butonu
         top_bar = QHBoxLayout()
-        self.summary_label = QLabel("Click 'Scan Mods' to calculate disk space, content types, and archive status.")
+        self.summary_label = QLabel(self._tr("Click 'Scan Mods' to calculate disk space, content types, and archive status."))
         self.summary_label.setStyleSheet("font-size: 13px; font-weight: bold;")
         top_bar.addWidget(self.summary_label)
         top_bar.addStretch()
 
-        self.export_btn = QPushButton("Export CSV")
+        self.export_btn = QPushButton(self._tr("Export CSV"))
         self.export_btn.setEnabled(False)
         self.export_btn.setStyleSheet("padding: 6px 12px;")
         self.export_btn.clicked.connect(self._export_csv)
         top_bar.addWidget(self.export_btn)
 
-        self.scan_btn = QPushButton("Scan Mods")
-        self.scan_btn.setStyleSheet("background-color: #2e7d32; color: white; font-weight: bold; padding: 6px 16px;")
+        self.scan_btn = QPushButton(self._tr("Scan Mods"))
+        self.scan_btn.setStyleSheet(self.BTN_GREEN_STYLE)
         self.scan_btn.clicked.connect(self._scan_mods)
         top_bar.addWidget(self.scan_btn)
         layout.addLayout(top_bar)
 
         # Filtreleme Grubu
-        filter_group = QGroupBox("Filters & Quick Selection")
+        filter_group = QGroupBox(self._tr("Filters & Quick Selection"))
         filter_layout = QHBoxLayout(filter_group)
 
-        filter_layout.addWidget(QLabel("Search:"))
+        filter_layout.addWidget(QLabel(self._tr("Search:")))
         self.search_input = QLineEdit()
-        self.search_input.setPlaceholderText("Filter by mod name...")
+        self.search_input.setPlaceholderText(self._tr("Filter by mod name..."))
         self.search_input.textChanged.connect(self._apply_filters)
         filter_layout.addWidget(self.search_input, 2)
 
-        filter_layout.addWidget(QLabel("Status:"))
+        filter_layout.addWidget(QLabel(self._tr("Status:")))
         self.status_combo = QComboBox()
-        self.status_combo.addItems(["All Mods", "Active Only", "Disabled Only"])
+        self.status_combo.addItems([self._tr("All Mods"), self._tr("Active Only"), self._tr("Disabled Only")])
         self.status_combo.currentIndexChanged.connect(self._apply_filters)
         filter_layout.addWidget(self.status_combo)
 
-        filter_layout.addWidget(QLabel("Archive:"))
+        filter_layout.addWidget(QLabel(self._tr("Archive:")))
         self.archive_combo = QComboBox()
-        self.archive_combo.addItems(["All", "Has Archive", "No Archive Only"])
+        self.archive_combo.addItems([self._tr("All"), self._tr("Has Archive"), self._tr("No Archive Only")])
         self.archive_combo.currentIndexChanged.connect(self._apply_filters)
         filter_layout.addWidget(self.archive_combo)
 
-        filter_layout.addWidget(QLabel("Content:"))
+        filter_layout.addWidget(QLabel(self._tr("Content:")))
         self.type_combo = QComboBox()
         self.type_combo.addItems([
-            "All Types",
-            "Textures (.dds)",
-            "Meshes (.nif)",
-            "BSA/BA2 Archive",
-            "Audio / Voice",
-            "Scripts / SKSE",
-            "Mixed / Other"
+            self._tr("All Types"),
+            self._tr("Textures (.dds)"),
+            self._tr("Meshes (.nif)"),
+            self._tr("BSA/BA2 Archive"),
+            self._tr("Audio / Voice"),
+            self._tr("Scripts / SKSE"),
+            self._tr("Mixed / Other")
         ])
         self.type_combo.currentIndexChanged.connect(self._apply_filters)
         filter_layout.addWidget(self.type_combo)
 
-        filter_layout.addWidget(QLabel("Min MB:"))
+        filter_layout.addWidget(QLabel(self._tr("Min MB:")))
         self.min_size_spin = QDoubleSpinBox()
         self.min_size_spin.setRange(0.0, 999999.0)
         self.min_size_spin.setSingleStep(100.0)
@@ -140,17 +360,17 @@ class ModSizeDialog(QDialog):
         self.min_size_spin.valueChanged.connect(self._apply_filters)
         filter_layout.addWidget(self.min_size_spin)
 
-        self.hide_separators_cb = QCheckBox("Hide Separators")
+        self.hide_separators_cb = QCheckBox(self._tr("Hide Separators"))
         self.hide_separators_cb.setChecked(True)
         self.hide_separators_cb.toggled.connect(self._on_hide_separators_toggled)
         filter_layout.addWidget(self.hide_separators_cb)
 
-        self.select_visible_btn = QPushButton("Select Visible")
+        self.select_visible_btn = QPushButton(self._tr("Select Visible"))
         self.select_visible_btn.setEnabled(False)
         self.select_visible_btn.clicked.connect(lambda: self._toggle_selection(True))
         filter_layout.addWidget(self.select_visible_btn)
 
-        self.deselect_visible_btn = QPushButton("Deselect Visible")
+        self.deselect_visible_btn = QPushButton(self._tr("Deselect Visible"))
         self.deselect_visible_btn.setEnabled(False)
         self.deselect_visible_btn.clicked.connect(lambda: self._toggle_selection(False))
         filter_layout.addWidget(self.deselect_visible_btn)
@@ -165,7 +385,9 @@ class ModSizeDialog(QDialog):
         self.table.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.table.customContextMenuRequested.connect(self._show_context_menu)
         self.table.setHorizontalHeaderLabels([
-            "", "Mod Name", "Status", "Content Type", "Size (MB)", "Size (GB)", "Share (%)", "Archive Size", "Files"
+            "", self._tr("Mod Name"), self._tr("Status"), self._tr("Content Type"),
+            self._tr("Size (MB)"), self._tr("Size (GB)"), self._tr("Share (%)"),
+            self._tr("Archive Size"), self._tr("Files")
         ])
 
         header = self.table.horizontalHeader()
@@ -203,17 +425,17 @@ class ModSizeDialog(QDialog):
         self.table.cellDoubleClicked.connect(self._on_row_double_clicked)
         layout.addWidget(self.table)
 
-        hint_label = QLabel("Tip: Double-click any mod row to open its folder, or right-click for Nexus page, archive location, and more.")
+        hint_label = QLabel(self._tr("Tip: Double-click any mod row to open its folder, or right-click for Nexus page, archive location, and more."))
         hint_label.setStyleSheet("color: gray; font-style: italic;")
         layout.addWidget(hint_label)
 
         # Silme / Yedekleme Modu
-        mode_group = QGroupBox("Action Mode")
+        mode_group = QGroupBox(self._tr("Action Mode"))
         mode_layout = QHBoxLayout(mode_group)
 
         self.mode_btn_group = QButtonGroup(self)
-        self.radio_backup = QRadioButton("Move to Backup Folder (Safe - MO2\\ModSizeAnalyzer_Backup)")
-        self.radio_delete = QRadioButton("Permanently Delete Mod Folders")
+        self.radio_backup = QRadioButton(self._tr("Move to Backup Folder (Safe - MO2\\ModSizeAnalyzer_Backup)"))
+        self.radio_delete = QRadioButton(self._tr("Permanently Delete Mod Folders"))
         self.radio_backup.setChecked(True)
 
         self.mode_btn_group.addButton(self.radio_backup)
@@ -229,17 +451,17 @@ class ModSizeDialog(QDialog):
 
         # Alt Durum ve İşlem Çubuğu
         bottom_bar = QHBoxLayout()
-        self.selection_label = QLabel("Selected: 0 mods | Space to free: 0.00 MB (0.00 GB)")
+        self.selection_label = QLabel(self._tr("Selected: {} mods | Space to free: {} MB ({} GB)").format(0, "0.00", "0.00"))
         self.selection_label.setStyleSheet("font-weight: bold;")
         bottom_bar.addWidget(self.selection_label)
         bottom_bar.addStretch()
 
-        self.open_folder_btn = QPushButton("Open Selected Folder")
+        self.open_folder_btn = QPushButton(self._tr("Open Selected Folder"))
         self.open_folder_btn.setEnabled(False)
         self.open_folder_btn.clicked.connect(self._open_highlighted_folder)
         bottom_bar.addWidget(self.open_folder_btn)
 
-        self.action_btn = QPushButton("Move Selected to Backup")
+        self.action_btn = QPushButton(self._tr("Move Selected to Backup"))
         self.action_btn.setEnabled(False)
         self.action_btn.clicked.connect(self._process_selected_mods)
         bottom_bar.addWidget(self.action_btn)
@@ -253,11 +475,11 @@ class ModSizeDialog(QDialog):
 
     def _update_action_button_style(self):
         if self.radio_backup.isChecked():
-            self.action_btn.setText("Move Selected to Backup")
-            self.action_btn.setStyleSheet("background-color: #1565c0; color: white; font-weight: bold; padding: 6px 14px;")
+            self.action_btn.setText(self._tr("Move Selected to Backup"))
+            self.action_btn.setStyleSheet(self.BTN_BLUE_STYLE)
         else:
-            self.action_btn.setText("Permanently Delete Selected")
-            self.action_btn.setStyleSheet("background-color: #b71c1c; color: white; font-weight: bold; padding: 6px 14px;")
+            self.action_btn.setText(self._tr("Permanently Delete Selected"))
+            self.action_btn.setStyleSheet(self.BTN_RED_STYLE)
 
     def _on_hide_separators_toggled(self):
         self._apply_filters()
@@ -275,7 +497,9 @@ class ModSizeDialog(QDialog):
         no_arch_count = sum(1 for r in visible_recs if r["archive_bytes"] < 0)
 
         self.summary_label.setText(
-            f"Total Mods: {len(visible_recs)} (Active: {active_count} | Disabled: {disabled_count} | No Archive: {no_arch_count})  —  Total Size: {total_gb:.2f} GB"
+            self._tr("Total Mods: {} (Active: {} | Disabled: {} | No Archive: {})  —  Total Size: {} GB").format(
+                len(visible_recs), active_count, disabled_count, no_arch_count, f"{total_gb:.2f}"
+            )
         )
 
     def _parse_meta_ini(self, mod_path: str, downloads_dir: str):
@@ -323,11 +547,11 @@ class ModSizeDialog(QDialog):
         total_bytes = 0
         file_count = 0
         cat_bytes = {
-            "Textures (.dds)": 0,
-            "Meshes (.nif)": 0,
-            "BSA/BA2 Archive": 0,
-            "Audio / Voice": 0,
-            "Scripts / SKSE": 0,
+            self._tr("Textures (.dds)"): 0,
+            self._tr("Meshes (.nif)"): 0,
+            self._tr("BSA/BA2 Archive"): 0,
+            self._tr("Audio / Voice"): 0,
+            self._tr("Scripts / SKSE"): 0,
         }
 
         stack = [path]
@@ -350,21 +574,21 @@ class ModSizeDialog(QDialog):
                                 file_count += 1
 
                                 if fname.endswith(".dds"):
-                                    cat_bytes["Textures (.dds)"] += fsize
+                                    cat_bytes[self._tr("Textures (.dds)")] += fsize
                                 elif fname.endswith((".nif", ".tri", ".hkx", ".osd")):
-                                    cat_bytes["Meshes (.nif)"] += fsize
+                                    cat_bytes[self._tr("Meshes (.nif)")] += fsize
                                 elif fname.endswith((".bsa", ".ba2")):
-                                    cat_bytes["BSA/BA2 Archive"] += fsize
+                                    cat_bytes[self._tr("BSA/BA2 Archive")] += fsize
                                 elif fname.endswith((".wav", ".fuz", ".xwm", ".mp3", ".ogg")):
-                                    cat_bytes["Audio / Voice"] += fsize
+                                    cat_bytes[self._tr("Audio / Voice")] += fsize
                                 elif fname.endswith((".pex", ".psc", ".dll")):
-                                    cat_bytes["Scripts / SKSE"] += fsize
+                                    cat_bytes[self._tr("Scripts / SKSE")] += fsize
                         except OSError:
                             continue
             except OSError:
                 continue
 
-        content_type = "Mixed / Other"
+        content_type = self._tr("Mixed / Other")
         if total_bytes > 0:
             top_cat, top_val = max(cat_bytes.items(), key=lambda x: x[1])
             if top_val >= total_bytes * 0.45:
@@ -374,8 +598,8 @@ class ModSizeDialog(QDialog):
 
     def _scan_mods(self):
         self.scan_btn.setEnabled(False)
-        self.scan_btn.setText("Scanning...")
-        self.summary_label.setText("Scanning mods folder, please wait...")
+        self.scan_btn.setText(self._tr("Scanning..."))
+        self.summary_label.setText(self._tr("Scanning mods folder, please wait..."))
         QApplication.processEvents()
 
         mods_dir = self._organizer.modsPath()
@@ -397,7 +621,7 @@ class ModSizeDialog(QDialog):
                 is_separator = mod_name.lower().endswith("_separator")
 
                 if idx % 20 == 0:
-                    self.summary_label.setText(f"Scanning mods... ({idx}/{len(entries)})")
+                    self.summary_label.setText(self._tr("Scanning mods... ({}/{})").format(idx, len(entries)))
                     QApplication.processEvents()
 
                 is_active = False
@@ -408,7 +632,7 @@ class ModSizeDialog(QDialog):
                     pass
 
                 if is_separator:
-                    size_bytes, file_count, content_type = 0, 0, "Separator"
+                    size_bytes, file_count, content_type = 0, 0, self._tr("Separator")
                     nexus_url, archive_path, archive_bytes = "", "", -1
                 else:
                     size_bytes, file_count, content_type = self._get_dir_stats(mod_path)
@@ -446,10 +670,10 @@ class ModSizeDialog(QDialog):
             self.table.setItem(row, 1, name_item)
 
             if rec["is_separator"]:
-                status_item = QTableWidgetItem("Separator")
+                status_item = QTableWidgetItem(self._tr("Separator"))
                 status_item.setForeground(QColor("#757575"))
             else:
-                status_text = "Active" if rec["is_active"] else "Disabled"
+                status_text = self._tr("Active") if rec["is_active"] else self._tr("Disabled")
                 status_item = QTableWidgetItem(status_text)
                 status_item.setForeground(QColor("#2e7d32") if rec["is_active"] else QColor("#d32f2f"))
             self.table.setItem(row, 2, status_item)
@@ -460,7 +684,7 @@ class ModSizeDialog(QDialog):
             size_gb = rec["size_bytes"] / (1024 * 1024 * 1024)
             share_pct = (rec["size_bytes"] / self._total_mods_bytes * 100.0) if self._total_mods_bytes > 0 else 0.0
 
-            self.table.setItem(row, 4, NumericTableWidgetItem(f"{size_mb:,.2f}", size_mb))
+            self.table.setItem(row, 4, NumericTableWidgetItem(self._fmt_num(f"{size_mb:,.2f}"), size_mb))
             self.table.setItem(row, 5, NumericTableWidgetItem(f"{size_gb:.2f}", size_gb))
             self.table.setItem(row, 6, NumericTableWidgetItem(f"{share_pct:.1f}%", share_pct))
 
@@ -469,16 +693,16 @@ class ModSizeDialog(QDialog):
                 arch_item.setForeground(QColor("#757575"))
             elif rec["archive_bytes"] >= 0:
                 arch_mb = rec["archive_bytes"] / (1024 * 1024)
-                arch_text = f"{arch_mb / 1024:.2f} GB" if arch_mb >= 1024 else f"{arch_mb:,.1f} MB"
-                arch_item = NumericTableWidgetItem(arch_text, float(rec["archive_bytes"]))
+                arch_raw = f"{arch_mb / 1024:.2f} GB" if arch_mb >= 1024 else f"{arch_mb:,.1f} MB"
+                arch_item = NumericTableWidgetItem(self._fmt_num(arch_raw), float(rec["archive_bytes"]))
                 arch_item.setToolTip(rec["archive_path"])
             else:
-                arch_item = NumericTableWidgetItem("No Archive", -1.0)
+                arch_item = NumericTableWidgetItem(self._tr("No Archive"), -1.0)
                 arch_item.setForeground(QColor("#ef6c00"))
-                arch_item.setToolTip("Original archive was not found in MO2 downloads folder.")
+                arch_item.setToolTip(self._tr("Original archive was not found in MO2 downloads folder."))
             self.table.setItem(row, 7, arch_item)
 
-            self.table.setItem(row, 8, NumericTableWidgetItem(f"{rec['file_count']:,}", float(rec["file_count"])))
+            self.table.setItem(row, 8, NumericTableWidgetItem(self._fmt_num(f"{rec['file_count']:,}"), float(rec["file_count"])))
 
         self.table.blockSignals(False)
         self.table.setSortingEnabled(True)
@@ -490,7 +714,7 @@ class ModSizeDialog(QDialog):
         self.open_folder_btn.setEnabled(has_records)
         self.export_btn.setEnabled(has_records)
 
-        self.scan_btn.setText("Rescan Mods")
+        self.scan_btn.setText(self._tr("Rescan Mods"))
         self.scan_btn.setEnabled(True)
 
         self._update_summary_label()
@@ -529,7 +753,7 @@ class ModSizeDialog(QDialog):
                 or (archive_mode == 1 and rec["archive_bytes"] >= 0)
                 or (archive_mode == 2 and rec["archive_bytes"] < 0 and not rec["is_separator"])
             )
-            match_type = (type_filter == "All Types") or (rec["content_type"] == type_filter)
+            match_type = (type_filter == self._tr("All Types")) or (rec["content_type"] == type_filter)
             match_size = size_mb >= min_mb
 
             self.table.setRowHidden(row, not (match_name and match_status and match_archive and match_type and match_size))
@@ -557,7 +781,9 @@ class ModSizeDialog(QDialog):
 
         mb = selected_bytes / (1024 * 1024)
         gb = selected_bytes / (1024 * 1024 * 1024)
-        self.selection_label.setText(f"Selected: {selected_count} mods | Space to free: {mb:,.2f} MB ({gb:.2f} GB)")
+        self.selection_label.setText(self._tr("Selected: {} mods | Space to free: {} MB ({} GB)").format(
+            selected_count, self._fmt_num(f"{mb:,.2f}"), f"{gb:.2f}"
+        ))
         self.action_btn.setEnabled(selected_count > 0)
 
     def _get_record_at_row(self, row: int):
@@ -579,7 +805,7 @@ class ModSizeDialog(QDialog):
     def _open_highlighted_folder(self):
         current_row = self.table.currentRow()
         if current_row < 0:
-            QMessageBox.information(self, "No Row Highlighted", "Click on a mod row first to open its folder.")
+            QMessageBox.information(self, self._tr("No Row Highlighted"), self._tr("Click on a mod row first to open its folder."))
             return
         self._on_row_double_clicked(current_row, 0)
 
@@ -594,23 +820,23 @@ class ModSizeDialog(QDialog):
 
         menu = QMenu(self)
 
-        open_mod_act = QAction("Open Mod Folder", self)
+        open_mod_act = QAction(self._tr("Open Mod Folder"), self)
         open_mod_act.triggered.connect(lambda: QDesktopServices.openUrl(QUrl.fromLocalFile(rec["mod_path"])))
         menu.addAction(open_mod_act)
 
         if rec["archive_path"] and os.path.isfile(rec["archive_path"]):
-            open_arch_act = QAction("Locate Archive in Downloads", self)
+            open_arch_act = QAction(self._tr("Locate Archive in Downloads"), self)
             open_arch_act.triggered.connect(lambda: self._reveal_file_in_explorer(rec["archive_path"]))
             menu.addAction(open_arch_act)
 
         if rec["nexus_url"]:
-            open_nexus_act = QAction("Open Nexus Mods Page", self)
+            open_nexus_act = QAction(self._tr("Open Nexus Mods Page"), self)
             open_nexus_act.triggered.connect(lambda: QDesktopServices.openUrl(QUrl(rec["nexus_url"])))
             menu.addAction(open_nexus_act)
 
         menu.addSeparator()
 
-        copy_name_act = QAction("Copy Mod Name", self)
+        copy_name_act = QAction(self._tr("Copy Mod Name"), self)
         copy_name_act.triggered.connect(lambda: QApplication.clipboard().setText(rec["mod_name"]))
         menu.addAction(copy_name_act)
 
@@ -629,9 +855,9 @@ class ModSizeDialog(QDialog):
         default_path = os.path.join(os.path.dirname(self._organizer.modsPath()), "MO2_Mod_Sizes.csv")
         file_path, _ = QFileDialog.getSaveFileName(
             self,
-            "Export Mod Size Report",
+            self._tr("Export Mod Size Report"),
             default_path,
-            "CSV Files (*.csv)"
+            self._tr("CSV Files (*.csv)")
         )
         if not file_path:
             return
@@ -640,8 +866,10 @@ class ModSizeDialog(QDialog):
             with open(file_path, "w", newline="", encoding="utf-8-sig") as f:
                 writer = csv.writer(f)
                 writer.writerow([
-                    "Mod Name", "Status", "Content Type", "Size (MB)", "Size (GB)",
-                    "Share (%)", "Archive Status", "Archive Size (MB)", "File Count", "Nexus URL"
+                    self._tr("Mod Name"), self._tr("Status"), self._tr("Content Type"),
+                    self._tr("Size (MB)"), self._tr("Size (GB)"), self._tr("Share (%)"),
+                    self._tr("Archive Status"), self._tr("Archive Size (MB)"),
+                    self._tr("File Count"), "Nexus URL"
                 ])
                 for row in range(self.table.rowCount()):
                     if self.table.isRowHidden(row):
@@ -652,12 +880,12 @@ class ModSizeDialog(QDialog):
                     size_mb = rec["size_bytes"] / (1024 * 1024)
                     size_gb = rec["size_bytes"] / (1024 * 1024 * 1024)
                     share_pct = (rec["size_bytes"] / self._total_mods_bytes * 100.0) if self._total_mods_bytes > 0 else 0.0
-                    arch_status = "Separator" if rec["is_separator"] else ("Available" if rec["archive_bytes"] >= 0 else "No Archive")
+                    arch_status = self._tr("Separator") if rec["is_separator"] else (self._tr("Available") if rec["archive_bytes"] >= 0 else self._tr("No Archive"))
                     arch_mb = f"{rec['archive_bytes'] / (1024 * 1024):.2f}" if rec["archive_bytes"] >= 0 else "0.00"
 
                     writer.writerow([
                         rec["mod_name"],
-                        "Separator" if rec["is_separator"] else ("Active" if rec["is_active"] else "Disabled"),
+                        self._tr("Separator") if rec["is_separator"] else (self._tr("Active") if rec["is_active"] else self._tr("Disabled")),
                         rec["content_type"],
                         f"{size_mb:.2f}",
                         f"{size_gb:.2f}",
@@ -667,9 +895,9 @@ class ModSizeDialog(QDialog):
                         rec["file_count"],
                         rec["nexus_url"],
                     ])
-            QMessageBox.information(self, "Export Complete", f"Report successfully saved to:\n{file_path}")
+            QMessageBox.information(self, self._tr("Export Complete"), self._tr("Report successfully saved to:\n{}").format(file_path))
         except Exception as e:
-            QMessageBox.warning(self, "Export Failed", f"Could not save CSV file:\n{str(e)}")
+            QMessageBox.warning(self, self._tr("Export Failed"), self._tr("Could not save CSV file:\n{}").format(str(e)))
 
     def _process_selected_mods(self):
         to_process = []
@@ -684,24 +912,24 @@ class ModSizeDialog(QDialog):
             return
 
         is_backup = self.radio_backup.isChecked()
-        action_word = "move to backup" if is_backup else "PERMANENTLY DELETE"
+        action_word = self._tr("move to backup") if is_backup else self._tr("PERMANENTLY DELETE")
         active_selected = [m["mod_name"] for m in to_process if m["is_active"] and not m["is_separator"]]
         no_arch_selected = [m["mod_name"] for m in to_process if m["archive_bytes"] < 0 and not m["is_separator"]]
 
-        warning_msg = f"Are you sure you want to {action_word} {len(to_process)} selected mod folder(s)?\n"
+        warning_msg = self._tr("Are you sure you want to {} {} selected mod folder(s)?\n").format(action_word, len(to_process))
         if active_selected:
-            warning_msg += f"\nWARNING: {len(active_selected)} selected mod(s) are currently ACTIVE in your load order!\n"
+            warning_msg += self._tr("\nWARNING: {} selected mod(s) are currently ACTIVE in your load order!\n").format(len(active_selected))
         if no_arch_selected and not is_backup:
-            warning_msg += f"\nCAUTION: {len(no_arch_selected)} selected mod(s) have NO ARCHIVE in your downloads folder!\n"
+            warning_msg += self._tr("\nCAUTION: {} selected mod(s) have NO ARCHIVE in your downloads folder!\n").format(len(no_arch_selected))
         warning_msg += (
-            "\nMods will be moved to MO2\\ModSizeAnalyzer_Backup."
+            self._tr("\nMods will be moved to MO2\\ModSizeAnalyzer_Backup.")
             if is_backup
-            else "\nThis action CANNOT be undone!"
+            else self._tr("\nThis action CANNOT be undone!")
         )
 
         reply = QMessageBox.question(
             self,
-            "Confirm Mod Removal",
+            self._tr("Confirm Mod Removal"),
             warning_msg,
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No
         )
@@ -736,14 +964,14 @@ class ModSizeDialog(QDialog):
         self._scan_mods()
 
         if errors:
-            QMessageBox.warning(self, "Completed with Errors", "\n".join(errors[:10]))
+            QMessageBox.warning(self, self._tr("Completed with Errors"), "\n".join(errors[:10]))
         else:
             msg = (
-                f"Moved {processed} mod(s) to:\n{backup_root}"
+                self._tr("Moved {} mod(s) to:\n{}").format(processed, backup_root)
                 if is_backup
-                else f"Successfully deleted {processed} mod(s)!"
+                else self._tr("Successfully deleted {} mod(s)!").format(processed)
             )
-            QMessageBox.information(self, "Success", msg)
+            QMessageBox.information(self, self._tr("Success"), msg)
 
 
 class ModSizeAnalyzerPlugin(mobase.IPluginTool):
@@ -752,10 +980,16 @@ class ModSizeAnalyzerPlugin(mobase.IPluginTool):
         self._organizer = None
         self._parent = None
         self._dialog = None
+        self._use_ru = _is_russian_locale()
 
     def init(self, organizer: mobase.IOrganizer):
         self._organizer = organizer
         return True
+
+    def _tr(self, s: str) -> str:
+        if self._use_ru:
+            return _RU.get(s, s)
+        return s
 
     def name(self):
         return "MO2 Mod Size Analyzer & Cleaner"
@@ -764,24 +998,24 @@ class ModSizeAnalyzerPlugin(mobase.IPluginTool):
         return "Sonbora"
 
     def description(self):
-        return "Analyzes disk space used by every installed mod in MO2 (MB/GB, content type, archive size, active/disabled status) and allows safe backup, deletion, or CSV export."
+        return self._tr("Analyzes disk space used by every installed mod in MO2 (MB/GB, content type, archive size, active/disabled status) and allows safe backup, deletion, or CSV export.")
 
     def version(self):
-        return mobase.VersionInfo(1, 0, 0, mobase.ReleaseType.FINAL)
+        return mobase.VersionInfo(*PLUGIN_VERSION, mobase.ReleaseType.FINAL)
 
     def isActive(self):
         return self._organizer.pluginSetting(self.name(), "enabled")
 
     def settings(self):
         return [
-            mobase.PluginSetting("enabled", "Enable MO2 Mod Size Analyzer & Cleaner", True)
+            mobase.PluginSetting("enabled", self._tr("Enable MO2 Mod Size Analyzer & Cleaner"), True)
         ]
 
     def displayName(self):
-        return "MO2 Mod Size Analyzer & Cleaner"
+        return self._tr("MO2 Mod Size Analyzer & Cleaner")
 
     def tooltip(self):
-        return "Analyze mod disk sizes, content types, archive availability, and clean up space"
+        return self._tr("Analyze mod disk sizes, content types, archive availability, and clean up space")
 
     def icon(self):
         return QIcon()
