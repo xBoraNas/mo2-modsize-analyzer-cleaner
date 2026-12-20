@@ -7,8 +7,9 @@ import subprocess
 import urllib.request
 import mobase
 
-PLUGIN_VERSION = (1, 1, 0)
-PLUGIN_VERSION_STR = "1.1.0"
+PLUGIN_VERSION = (1, 2, 0)
+PLUGIN_VERSION_STR = "1.2.0"
+
 NEXUS_MOD_URL = "https://www.nexusmods.com/skyrimspecialedition/mods/201082"
 
 try:
@@ -19,7 +20,7 @@ try:
         QPushButton, QTableWidget, QTableWidgetItem, QHeaderView,
         QMessageBox, QGroupBox, QRadioButton, QButtonGroup,
         QComboBox, QDoubleSpinBox, QApplication, QMenu, QFileDialog,
-        QCheckBox
+        QCheckBox, QTabWidget, QWidget
     )
 except ImportError:
     from PyQt5.QtCore import Qt, QUrl, QLocale, QThread, pyqtSignal
@@ -29,7 +30,7 @@ except ImportError:
         QPushButton, QTableWidget, QTableWidgetItem, QHeaderView,
         QMessageBox, QGroupBox, QRadioButton, QButtonGroup,
         QComboBox, QDoubleSpinBox, QApplication, QMenu, QFileDialog,
-        QCheckBox, QAction
+        QCheckBox, QAction, QTabWidget, QWidget
     )
 
 
@@ -43,6 +44,8 @@ _RU = {
     "Export CSV": "Экспорт CSV",
     "Scan Mods": "Сканировать моды",
     "Rescan Mods": "Пересканировать моды",
+    "Installed Mods Analyzer": "Анализатор установленных модов",
+    "Orphaned Downloads Cleaner": "Очистка осиротевших архивов",
 
     # Фильтры
     "Filters & Quick Selection": "Фильтры и быстрый выбор",
@@ -100,6 +103,8 @@ _RU = {
     "Open Selected Folder": "Открыть папку выбранного",
     "Move Selected to Backup": "Переместить выбранные в бэкап",
     "Permanently Delete Selected": "Удалить выбранные безвозвратно",
+    "Delete Archives Only ({})": "Удалить только архивы ({})",
+    "Backup Archives Only ({})": "Бэкап только архивов ({})",
 
     # Сканирование
     "Scanning...": "Сканирование…",
@@ -109,6 +114,7 @@ _RU = {
     # Контекстное меню
     "Open Mod Folder": "Открыть папку мода",
     "Locate Archive in Downloads": "Найти архив в загрузках",
+    "Delete Archive Only": "Удалить только архив",
     "Open Nexus Mods Page": "Открыть страницу Nexus Mods",
     "Copy Mod Name": "Копировать имя мода",
 
@@ -129,12 +135,39 @@ _RU = {
     "\nMods will be moved to MO2\\ModSizeAnalyzer_Backup.": "\nМоды будут перемещены в MO2\\ModSizeAnalyzer_Backup.",
     "\nThis action CANNOT be undone!": "\nЭто действие НЕОБРАТИМО!",
     "Confirm Mod Removal": "Подтверждение удаления модов",
+    "Confirm Archive Cleanup": "Подтверждение очистки архивов",
+    "Are you sure you want to {} {} archive file(s) from your downloads folder?\n\nYour installed mods in the mods folder will NOT be touched.": "Вы уверены, что хотите {} {} файл(ов) архивов из папки загрузок?\n\nУстановленные моды в папке mods НЕ будут затронуты.",
+    "\nArchives will be moved to MO2\\ModSizeAnalyzer_Backup\\Archives.": "\nАрхивы будут перемещены в MO2\\ModSizeAnalyzer_Backup\\Archives.",
+    "\nArchives will be moved to MO2\\ModSizeAnalyzer_Backup\\Orphaned_Downloads.": "\nАрхивы будут перемещены в MO2\\ModSizeAnalyzer_Backup\\Orphaned_Downloads.",
+    "Moved {} archive(s) to:\n{}": "Перемещено архивов: {} шт.:\n{}",
+    "Successfully deleted {} archive(s)!": "Успешно удалено архивов: {} шт.!",
+    "No Archives Available": "Нет доступных архивов",
+    "None of the selected mods have a matching archive file in your downloads folder.": "Ни у одного из выбранных модов нет соответствующего файла архива в папке загрузок.",
     "Completed with Errors": "Завершено с ошибками",
     "Moved {} mod(s) to:\n{}": "Перемещено модов: {} шт.:\n{}",
     "Successfully deleted {} mod(s)!": "Успешно удалено модов: {} шт.!",
     "Success": "Готово",
     "No Row Highlighted": "Строка не выделена",
     "Click on a mod row first to open its folder.": "Сначала щёлкните по строке мода, чтобы открыть его папку.",
+
+    # Вкладка осиротевших загрузок
+    "Scans your MO2 downloads folder for archive files (.zip, .7z, .rar, .fomod) that do NOT match any currently installed mod's meta.ini.": "Сканирует папку загрузок MO2 на наличие архивов (.zip, .7z, .rar, .fomod), которые НЕ привязаны ни к одному установленному моду (по meta.ini).",
+    "Click 'Scan Downloads' to find leftover archives from uninstalled mods.": "Нажмите «Сканировать загрузки», чтобы найти оставшиеся архивы удалённых модов.",
+    "Scan Downloads": "Сканировать загрузки",
+    "Rescan Downloads": "Пересканировать загрузки",
+    "Filter by archive filename...": "Фильтр по имени архива…",
+    "Archive Filename": "Имя файла архива",
+    "Extension": "Расширение",
+    "Full Path": "Полный путь",
+    "Move to Backup Folder (Safe - MO2\\ModSizeAnalyzer_Backup\\Orphaned_Downloads)": "Переместить в папку бэкапа (безопасно — MO2\\ModSizeAnalyzer_Backup\\Orphaned_Downloads)",
+    "Permanently Delete Archives": "Удалить архивы безвозвратно",
+    "Selected: {} archives | Space to free: {} MB ({} GB)": "Выбрано: {} архив(ов) | Освободится: {} МБ ({} ГБ)",
+    "Total Orphaned Archives: {}  —  Total Size: {} GB": "Всего осиротевших архивов: {}  —  Общий размер: {} ГБ",
+    "No orphaned archives found in your downloads folder!": "Осиротевшие архивы в папке загрузок не найдены!",
+    "Scan Complete": "Сканирование завершено",
+    "Every archive in your downloads folder matches an installed mod.": "Каждый архив в папке загрузок соответствует установленному моду.",
+    "Downloads folder does not exist.": "Папка загрузок не существует.",
+    "Invalid Folder": "Недопустимая папка",
 
     # Плагин (mobase) и проверка обновлений
     "Analyzes disk space used by every installed mod in MO2 (MB/GB, content type, archive size, active/disabled status) and allows safe backup, deletion, or CSV export.": "Анализирует занятое место каждого установленного в MO2 мода (МБ/ГБ, тип контента, размер архива, статус активен/отключён) и позволяет безопасный бэкап, удаление и экспорт в CSV.",
@@ -145,6 +178,9 @@ _RU = {
     "Update Available": "Доступно обновление",
     "A newer version ({latest}) of MO2 Mod Size Analyzer & Cleaner is available on Nexus Mods!\n\nCurrent version: {current}\n\nWould you like to open the Nexus Mods page to download it?": "На Nexus Mods доступна новая версия ({latest}) MO2 Mod Size Analyzer & Cleaner!\n\nТекущая версия: {current}\n\nОткрыть страницу Nexus Mods для загрузки?",
 }
+
+
+ARCHIVE_EXTENSIONS = (".zip", ".7z", ".rar", ".fomod")
 
 
 def _is_russian_locale() -> bool:
@@ -239,6 +275,12 @@ class ModSizeDialog(QDialog):
         "QPushButton:disabled { background-color: #64b5f6; color: #f5f5f5; border-color: #42a5f5; }"
         "QPushButton:hover { background-color: #1976d2; }"
     )
+    BTN_ORANGE_STYLE = (
+        "QPushButton { background-color: #e65100; color: #ffffff; font-weight: bold;"
+        " padding: 6px 14px; border: 1px solid #bf360c; border-radius: 4px; }"
+        "QPushButton:disabled { background-color: #ffb74d; color: #f5f5f5; border-color: #ffa726; }"
+        "QPushButton:hover { background-color: #ef6c00; }"
+    )
     BTN_RED_STYLE = (
         "QPushButton { background-color: #b71c1c; color: #ffffff; font-weight: bold;"
         " padding: 6px 14px; border: 1px solid #7f0000; border-radius: 4px; }"
@@ -257,11 +299,12 @@ class ModSizeDialog(QDialog):
 
         self._organizer = organizer
         self._mod_records = []
+        self._orphan_downloads = []
         self._total_mods_bytes = 0
         self._use_ru = _is_russian_locale()
 
         self.setWindowTitle(f"{self._tr('MO2 Mod Size Analyzer & Cleaner')} v{PLUGIN_VERSION_STR}")
-        self.resize(1260, 720)
+        self.resize(1260, 740)
         self._setup_ui()
         self._start_update_check()
 
@@ -295,7 +338,15 @@ class ModSizeDialog(QDialog):
             QDesktopServices.openUrl(QUrl(NEXUS_MOD_URL))
 
     def _setup_ui(self):
-        layout = QVBoxLayout(self)
+        root_layout = QVBoxLayout(self)
+        self.tabs = QTabWidget()
+        root_layout.addWidget(self.tabs)
+
+        # =====================================================================
+        # SEKME 1: INSTALLED MODS ANALYZER
+        # =====================================================================
+        tab1 = QWidget()
+        layout = QVBoxLayout(tab1)
 
         # Üst Bilgi ve Tarama Butonu
         top_bar = QHBoxLayout()
@@ -461,6 +512,12 @@ class ModSizeDialog(QDialog):
         self.open_folder_btn.clicked.connect(self._open_highlighted_folder)
         bottom_bar.addWidget(self.open_folder_btn)
 
+        self.archives_only_btn = QPushButton(self._tr("Backup Archives Only ({})").format(0))
+        self.archives_only_btn.setEnabled(False)
+        self.archives_only_btn.setStyleSheet(self.BTN_ORANGE_STYLE)
+        self.archives_only_btn.clicked.connect(self._process_selected_archives_only)
+        bottom_bar.addWidget(self.archives_only_btn)
+
         self.action_btn = QPushButton(self._tr("Move Selected to Backup"))
         self.action_btn.setEnabled(False)
         self.action_btn.clicked.connect(self._process_selected_mods)
@@ -468,6 +525,105 @@ class ModSizeDialog(QDialog):
 
         layout.addLayout(bottom_bar)
         self._update_action_button_style()
+        self.tabs.addTab(tab1, self._tr("Installed Mods Analyzer"))
+
+        # =====================================================================
+        # SEKME 2: ORPHANED DOWNLOADS CLEANER
+        # =====================================================================
+        tab2 = QWidget()
+        d_layout = QVBoxLayout(tab2)
+
+        d_top_bar = QHBoxLayout()
+        self.d_summary_label = QLabel(self._tr("Click 'Scan Downloads' to find leftover archives from uninstalled mods."))
+        self.d_summary_label.setStyleSheet("font-size: 13px; font-weight: bold;")
+        d_top_bar.addWidget(self.d_summary_label)
+        d_top_bar.addStretch()
+
+        self.d_scan_btn = QPushButton(self._tr("Scan Downloads"))
+        self.d_scan_btn.setStyleSheet(self.BTN_GREEN_STYLE)
+        self.d_scan_btn.clicked.connect(self._scan_orphaned_downloads)
+        d_top_bar.addWidget(self.d_scan_btn)
+        d_layout.addLayout(d_top_bar)
+
+        d_info = QLabel(self._tr(
+            "Scans your MO2 downloads folder for archive files (.zip, .7z, .rar, .fomod) that do NOT match any currently installed mod's meta.ini."
+        ))
+        d_info.setWordWrap(True)
+        d_layout.addWidget(d_info)
+
+        d_filter_layout = QHBoxLayout()
+        d_filter_layout.addWidget(QLabel(self._tr("Search:")))
+        self.d_search_input = QLineEdit()
+        self.d_search_input.setPlaceholderText(self._tr("Filter by archive filename..."))
+        self.d_search_input.textChanged.connect(self._filter_orphan_downloads)
+        d_filter_layout.addWidget(self.d_search_input, 2)
+        d_filter_layout.addStretch()
+
+        self.d_select_all_btn = QPushButton(self._tr("Select Visible"))
+        self.d_select_all_btn.setEnabled(False)
+        self.d_select_all_btn.clicked.connect(lambda: self._toggle_orphan_selection(True))
+        d_filter_layout.addWidget(self.d_select_all_btn)
+
+        self.d_deselect_all_btn = QPushButton(self._tr("Deselect Visible"))
+        self.d_deselect_all_btn.setEnabled(False)
+        self.d_deselect_all_btn.clicked.connect(lambda: self._toggle_orphan_selection(False))
+        d_filter_layout.addWidget(self.d_deselect_all_btn)
+        d_layout.addLayout(d_filter_layout)
+
+        self.d_table = QTableWidget(0, 5)
+        self.d_table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
+        self.d_table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
+        self.d_table.setSortingEnabled(True)
+        self.d_table.setHorizontalHeaderLabels([
+            "", self._tr("Archive Filename"), self._tr("Extension"), self._tr("Size (MB)"), self._tr("Full Path")
+        ])
+
+        d_header = self.d_table.horizontalHeader()
+        d_header.setDefaultAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+        d_header.setSortIndicatorShown(True)
+        d_header.setSectionResizeMode(0, QHeaderView.ResizeMode.Fixed)
+        self.d_table.setColumnWidth(0, 32)
+        d_header.setSectionResizeMode(1, QHeaderView.ResizeMode.Interactive)
+        self.d_table.setColumnWidth(1, 340)
+        d_header.setSectionResizeMode(2, QHeaderView.ResizeMode.Fixed)
+        self.d_table.setColumnWidth(2, 95)
+        d_header.setSectionResizeMode(3, QHeaderView.ResizeMode.Fixed)
+        self.d_table.setColumnWidth(3, 115)
+        d_header.setSectionResizeMode(4, QHeaderView.ResizeMode.Stretch)
+
+        self.d_table.itemChanged.connect(self._update_orphan_selection_status)
+        self.d_table.cellDoubleClicked.connect(self._on_orphan_row_double_clicked)
+        d_layout.addWidget(self.d_table)
+
+        d_mode_group = QGroupBox(self._tr("Action Mode"))
+        d_mode_layout = QHBoxLayout(d_mode_group)
+        self.d_mode_btn_group = QButtonGroup(self)
+        self.d_radio_backup = QRadioButton(self._tr("Move to Backup Folder (Safe - MO2\\ModSizeAnalyzer_Backup\\Orphaned_Downloads)"))
+        self.d_radio_delete = QRadioButton(self._tr("Permanently Delete Archives"))
+        self.d_radio_backup.setChecked(True)
+        self.d_mode_btn_group.addButton(self.d_radio_backup)
+        self.d_mode_btn_group.addButton(self.d_radio_delete)
+        self.d_radio_backup.toggled.connect(self._update_d_action_button_style)
+        self.d_radio_delete.toggled.connect(self._update_d_action_button_style)
+        d_mode_layout.addWidget(self.d_radio_backup)
+        d_mode_layout.addWidget(self.d_radio_delete)
+        d_mode_layout.addStretch()
+        d_layout.addWidget(d_mode_group)
+
+        d_bottom_bar = QHBoxLayout()
+        self.d_selection_label = QLabel(self._tr("Selected: {} archives | Space to free: {} MB ({} GB)").format(0, "0.00", "0.00"))
+        self.d_selection_label.setStyleSheet("font-weight: bold;")
+        d_bottom_bar.addWidget(self.d_selection_label)
+        d_bottom_bar.addStretch()
+
+        self.d_action_btn = QPushButton(self._tr("Move Selected to Backup"))
+        self.d_action_btn.setEnabled(False)
+        self.d_action_btn.clicked.connect(self._process_orphaned_downloads)
+        d_bottom_bar.addWidget(self.d_action_btn)
+        d_layout.addLayout(d_bottom_bar)
+        self._update_d_action_button_style()
+
+        self.tabs.addTab(tab2, self._tr("Orphaned Downloads Cleaner"))
 
     def _on_header_clicked(self, logical_index: int):
         if logical_index == 0:
@@ -480,6 +636,15 @@ class ModSizeDialog(QDialog):
         else:
             self.action_btn.setText(self._tr("Permanently Delete Selected"))
             self.action_btn.setStyleSheet(self.BTN_RED_STYLE)
+        self._update_selection_status()
+
+    def _update_d_action_button_style(self):
+        if self.d_radio_backup.isChecked():
+            self.d_action_btn.setText(self._tr("Move Selected to Backup"))
+            self.d_action_btn.setStyleSheet(self.BTN_BLUE_STYLE)
+        else:
+            self.d_action_btn.setText(self._tr("Permanently Delete Selected"))
+            self.d_action_btn.setStyleSheet(self.BTN_RED_STYLE)
 
     def _on_hide_separators_toggled(self):
         self._apply_filters()
@@ -771,13 +936,17 @@ class ModSizeDialog(QDialog):
     def _update_selection_status(self):
         selected_count = 0
         selected_bytes = 0
+        selected_archives = 0
         for row in range(self.table.rowCount()):
             item = self.table.item(row, 0)
             if item and item.checkState() == Qt.CheckState.Checked:
                 idx = item.data(Qt.ItemDataRole.UserRole)
                 if idx is not None and 0 <= idx < len(self._mod_records):
+                    rec = self._mod_records[idx]
                     selected_count += 1
-                    selected_bytes += self._mod_records[idx]["size_bytes"]
+                    selected_bytes += rec["size_bytes"]
+                    if rec["archive_bytes"] >= 0 and rec["archive_path"] and os.path.isfile(rec["archive_path"]):
+                        selected_archives += 1
 
         mb = selected_bytes / (1024 * 1024)
         gb = selected_bytes / (1024 * 1024 * 1024)
@@ -785,6 +954,10 @@ class ModSizeDialog(QDialog):
             selected_count, self._fmt_num(f"{mb:,.2f}"), f"{gb:.2f}"
         ))
         self.action_btn.setEnabled(selected_count > 0)
+
+        label_key = "Backup Archives Only ({})" if self.radio_backup.isChecked() else "Delete Archives Only ({})"
+        self.archives_only_btn.setText(self._tr(label_key).format(selected_archives))
+        self.archives_only_btn.setEnabled(selected_archives > 0)
 
     def _get_record_at_row(self, row: int):
         if row < 0 or row >= self.table.rowCount():
@@ -828,6 +1001,10 @@ class ModSizeDialog(QDialog):
             open_arch_act = QAction(self._tr("Locate Archive in Downloads"), self)
             open_arch_act.triggered.connect(lambda: self._reveal_file_in_explorer(rec["archive_path"]))
             menu.addAction(open_arch_act)
+
+            del_arch_act = QAction(self._tr("Delete Archive Only"), self)
+            del_arch_act.triggered.connect(lambda: self._process_archives_list([rec], force_delete=False))
+            menu.addAction(del_arch_act)
 
         if rec["nexus_url"]:
             open_nexus_act = QAction(self._tr("Open Nexus Mods Page"), self)
@@ -898,6 +1075,83 @@ class ModSizeDialog(QDialog):
             QMessageBox.information(self, self._tr("Export Complete"), self._tr("Report successfully saved to:\n{}").format(file_path))
         except Exception as e:
             QMessageBox.warning(self, self._tr("Export Failed"), self._tr("Could not save CSV file:\n{}").format(str(e)))
+
+    def _process_selected_archives_only(self):
+        to_process = []
+        for row in range(self.table.rowCount()):
+            item = self.table.item(row, 0)
+            if item and item.checkState() == Qt.CheckState.Checked:
+                rec = self._get_record_at_row(row)
+                if rec and rec["archive_path"] and os.path.isfile(rec["archive_path"]):
+                    to_process.append(rec)
+
+        if not to_process:
+            QMessageBox.information(
+                self,
+                self._tr("No Archives Available"),
+                self._tr("None of the selected mods have a matching archive file in your downloads folder.")
+            )
+            return
+
+        self._process_archives_list(to_process, force_delete=False)
+
+    def _process_archives_list(self, recs, force_delete=False):
+        is_backup = (not force_delete) and self.radio_backup.isChecked()
+        action_word = self._tr("move to backup") if is_backup else self._tr("PERMANENTLY DELETE")
+
+        warning_msg = self._tr(
+            "Are you sure you want to {} {} archive file(s) from your downloads folder?\n\n"
+            "Your installed mods in the mods folder will NOT be touched."
+        ).format(action_word, len(recs))
+        warning_msg += (
+            self._tr("\nArchives will be moved to MO2\\ModSizeAnalyzer_Backup\\Archives.")
+            if is_backup
+            else self._tr("\nThis action CANNOT be undone!")
+        )
+
+        reply = QMessageBox.question(
+            self,
+            self._tr("Confirm Archive Cleanup"),
+            warning_msg,
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No
+        )
+        if reply != QMessageBox.StandardButton.Yes:
+            return
+
+        mods_dir = self._organizer.modsPath()
+        mo2_root = os.path.dirname(mods_dir)
+        backup_root = os.path.join(mo2_root, "ModSizeAnalyzer_Backup", "Archives")
+
+        processed = 0
+        errors = []
+
+        for rec in recs:
+            arch_path = rec["archive_path"]
+            fname = os.path.basename(arch_path)
+            try:
+                if is_backup:
+                    os.makedirs(backup_root, exist_ok=True)
+                    dest_path = os.path.join(backup_root, fname)
+                    if os.path.exists(dest_path):
+                        os.remove(dest_path)
+                    shutil.move(arch_path, dest_path)
+                else:
+                    os.remove(arch_path)
+                processed += 1
+            except Exception as e:
+                errors.append(f"{fname}: {str(e)}")
+
+        self._scan_mods()
+
+        if errors:
+            QMessageBox.warning(self, self._tr("Completed with Errors"), "\n".join(errors[:10]))
+        else:
+            msg = (
+                self._tr("Moved {} archive(s) to:\n{}").format(processed, backup_root)
+                if is_backup
+                else self._tr("Successfully deleted {} archive(s)!").format(processed)
+            )
+            QMessageBox.information(self, self._tr("Success"), msg)
 
     def _process_selected_mods(self):
         to_process = []
@@ -970,6 +1224,243 @@ class ModSizeDialog(QDialog):
                 self._tr("Moved {} mod(s) to:\n{}").format(processed, backup_root)
                 if is_backup
                 else self._tr("Successfully deleted {} mod(s)!").format(processed)
+            )
+            QMessageBox.information(self, self._tr("Success"), msg)
+
+    # =========================================================================
+    # SEKME 2 METODLARI (ORPHANED DOWNLOADS CLEANER)
+    # =========================================================================
+    def _collect_installed_archive_names(self) -> set:
+        used_names = set()
+        used_paths = set()
+        mods_dir = self._organizer.modsPath()
+        downloads_dir = self._organizer.downloadsPath()
+
+        if not mods_dir or not os.path.isdir(mods_dir):
+            return used_names, used_paths
+
+        for mod_name in os.listdir(mods_dir):
+            meta_path = os.path.join(mods_dir, mod_name, "meta.ini")
+            if not os.path.isfile(meta_path):
+                continue
+            cfg = configparser.ConfigParser(interpolation=None)
+            try:
+                cfg.read(meta_path, encoding="utf-8")
+            except Exception:
+                try:
+                    cfg.read(meta_path, encoding="latin-1")
+                except Exception:
+                    continue
+            if cfg.has_section("General"):
+                inst_file = cfg.get("General", "installationFile", fallback="").strip()
+                if inst_file:
+                    used_names.add(os.path.basename(inst_file).lower())
+                    cand = inst_file if os.path.isabs(inst_file) else os.path.join(downloads_dir, os.path.basename(inst_file))
+                    used_paths.add(os.path.normcase(os.path.abspath(cand)))
+
+        return used_names, used_paths
+
+    def _scan_orphaned_downloads(self):
+        downloads_dir = self._organizer.downloadsPath()
+        if not downloads_dir or not os.path.isdir(downloads_dir):
+            QMessageBox.warning(self, self._tr("Invalid Folder"), self._tr("Downloads folder does not exist."))
+            return
+
+        self.d_scan_btn.setEnabled(False)
+        self.d_scan_btn.setText(self._tr("Scanning..."))
+        QApplication.processEvents()
+
+        used_names, used_paths = self._collect_installed_archive_names()
+        self._orphan_downloads.clear()
+
+        for entry in os.scandir(downloads_dir):
+            if not entry.is_file(follow_symlinks=False):
+                continue
+            fname = entry.name
+            ext = os.path.splitext(fname)[1].lower()
+            if ext not in ARCHIVE_EXTENSIONS:
+                continue
+
+            full_path = entry.path
+            norm_path = os.path.normcase(os.path.abspath(full_path))
+            if fname.lower() in used_names or norm_path in used_paths:
+                continue
+
+            try:
+                size_bytes = entry.stat(follow_symlinks=False).st_size
+            except OSError:
+                size_bytes = 0
+
+            self._orphan_downloads.append({
+                "filename": fname,
+                "ext": ext.upper(),
+                "size_bytes": size_bytes,
+                "full_path": full_path,
+            })
+
+        self._orphan_downloads.sort(key=lambda x: x["size_bytes"], reverse=True)
+
+        self.d_table.setSortingEnabled(False)
+        self.d_table.blockSignals(True)
+        self.d_table.setRowCount(len(self._orphan_downloads))
+
+        total_bytes = 0
+        for row, rec in enumerate(self._orphan_downloads):
+            total_bytes += rec["size_bytes"]
+            chk_item = QTableWidgetItem()
+            chk_item.setFlags(Qt.ItemFlag.ItemIsUserCheckable | Qt.ItemFlag.ItemIsEnabled | Qt.ItemFlag.ItemIsSelectable)
+            chk_item.setCheckState(Qt.CheckState.Unchecked)
+            chk_item.setData(Qt.ItemDataRole.UserRole, row)
+            self.d_table.setItem(row, 0, chk_item)
+
+            name_item = QTableWidgetItem(rec["filename"])
+            name_item.setToolTip(rec["full_path"])
+            self.d_table.setItem(row, 1, name_item)
+
+            self.d_table.setItem(row, 2, QTableWidgetItem(rec["ext"]))
+
+            size_mb = rec["size_bytes"] / (1024 * 1024)
+            self.d_table.setItem(row, 3, NumericTableWidgetItem(self._fmt_num(f"{size_mb:,.2f}"), size_mb))
+
+            path_item = QTableWidgetItem(rec["full_path"])
+            path_item.setToolTip(rec["full_path"])
+            self.d_table.setItem(row, 4, path_item)
+
+        self.d_table.blockSignals(False)
+        self.d_table.setSortingEnabled(True)
+        self.d_table.horizontalHeader().setSortIndicator(3, Qt.SortOrder.DescendingOrder)
+
+        has_items = len(self._orphan_downloads) > 0
+        self.d_select_all_btn.setEnabled(has_items)
+        self.d_deselect_all_btn.setEnabled(has_items)
+        self.d_scan_btn.setText(self._tr("Rescan Downloads"))
+        self.d_scan_btn.setEnabled(True)
+
+        total_gb = total_bytes / (1024 * 1024 * 1024)
+        self.d_summary_label.setText(
+            self._tr("Total Orphaned Archives: {}  —  Total Size: {} GB").format(
+                len(self._orphan_downloads), f"{total_gb:.2f}"
+            )
+        )
+        self._filter_orphan_downloads(self.d_search_input.text())
+        self._update_orphan_selection_status()
+
+        if not has_items:
+            self.d_summary_label.setText(self._tr("No orphaned archives found in your downloads folder!"))
+            QMessageBox.information(
+                self,
+                self._tr("Scan Complete"),
+                self._tr("Every archive in your downloads folder matches an installed mod.")
+            )
+
+    def _filter_orphan_downloads(self, text: str):
+        query = text.strip().lower()
+        for row in range(self.d_table.rowCount()):
+            fname = self.d_table.item(row, 1).text().lower() if self.d_table.item(row, 1) else ""
+            self.d_table.setRowHidden(row, query not in fname)
+
+    def _toggle_orphan_selection(self, state: bool):
+        self.d_table.blockSignals(True)
+        for row in range(self.d_table.rowCount()):
+            if not self.d_table.isRowHidden(row):
+                item = self.d_table.item(row, 0)
+                if item:
+                    item.setCheckState(Qt.CheckState.Checked if state else Qt.CheckState.Unchecked)
+        self.d_table.blockSignals(False)
+        self._update_orphan_selection_status()
+
+    def _update_orphan_selection_status(self):
+        selected_count = 0
+        selected_bytes = 0
+        for row in range(self.d_table.rowCount()):
+            item = self.d_table.item(row, 0)
+            if item and item.checkState() == Qt.CheckState.Checked:
+                idx = item.data(Qt.ItemDataRole.UserRole)
+                if idx is not None and 0 <= idx < len(self._orphan_downloads):
+                    selected_count += 1
+                    selected_bytes += self._orphan_downloads[idx]["size_bytes"]
+
+        mb = selected_bytes / (1024 * 1024)
+        gb = selected_bytes / (1024 * 1024 * 1024)
+        self.d_selection_label.setText(self._tr("Selected: {} archives | Space to free: {} MB ({} GB)").format(
+            selected_count, self._fmt_num(f"{mb:,.2f}"), f"{gb:.2f}"
+        ))
+        self.d_action_btn.setEnabled(selected_count > 0)
+
+    def _on_orphan_row_double_clicked(self, row: int, _col: int):
+        chk_item = self.d_table.item(row, 0)
+        if not chk_item:
+            return
+        idx = chk_item.data(Qt.ItemDataRole.UserRole)
+        if idx is not None and 0 <= idx < len(self._orphan_downloads):
+            self._reveal_file_in_explorer(self._orphan_downloads[idx]["full_path"])
+
+    def _process_orphaned_downloads(self):
+        to_process = []
+        for row in range(self.d_table.rowCount()):
+            item = self.d_table.item(row, 0)
+            if item and item.checkState() == Qt.CheckState.Checked:
+                idx = item.data(Qt.ItemDataRole.UserRole)
+                if idx is not None and 0 <= idx < len(self._orphan_downloads):
+                    to_process.append(self._orphan_downloads[idx])
+
+        if not to_process:
+            return
+
+        is_backup = self.d_radio_backup.isChecked()
+        action_word = self._tr("move to backup") if is_backup else self._tr("PERMANENTLY DELETE")
+
+        warning_msg = self._tr(
+            "Are you sure you want to {} {} archive file(s) from your downloads folder?\n\n"
+            "Your installed mods in the mods folder will NOT be touched."
+        ).format(action_word, len(to_process))
+        warning_msg += (
+            self._tr("\nArchives will be moved to MO2\\ModSizeAnalyzer_Backup\\Orphaned_Downloads.")
+            if is_backup
+            else self._tr("\nThis action CANNOT be undone!")
+        )
+
+        reply = QMessageBox.question(
+            self,
+            self._tr("Confirm Archive Cleanup"),
+            warning_msg,
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No
+        )
+        if reply != QMessageBox.StandardButton.Yes:
+            return
+
+        mods_dir = self._organizer.modsPath()
+        mo2_root = os.path.dirname(mods_dir)
+        backup_root = os.path.join(mo2_root, "ModSizeAnalyzer_Backup", "Orphaned_Downloads")
+
+        processed = 0
+        errors = []
+
+        for rec in to_process:
+            arch_path = rec["full_path"]
+            fname = rec["filename"]
+            try:
+                if is_backup:
+                    os.makedirs(backup_root, exist_ok=True)
+                    dest_path = os.path.join(backup_root, fname)
+                    if os.path.exists(dest_path):
+                        os.remove(dest_path)
+                    shutil.move(arch_path, dest_path)
+                else:
+                    os.remove(arch_path)
+                processed += 1
+            except Exception as e:
+                errors.append(f"{fname}: {str(e)}")
+
+        self._scan_orphaned_downloads()
+
+        if errors:
+            QMessageBox.warning(self, self._tr("Completed with Errors"), "\n".join(errors[:10]))
+        else:
+            msg = (
+                self._tr("Moved {} archive(s) to:\n{}").format(processed, backup_root)
+                if is_backup
+                else self._tr("Successfully deleted {} archive(s)!").format(processed)
             )
             QMessageBox.information(self, self._tr("Success"), msg)
 
